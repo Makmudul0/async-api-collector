@@ -12,15 +12,35 @@ def fetch(url, timeout):
         return json.loads(res.read().decode("utf-8"))
 
 
+def clean(value):
+    # nested lists and dicts do not fit in one csv cell as they are
+    if isinstance(value, (list, dict)):
+        return json.dumps(value, ensure_ascii=False)
+    if value is None:
+        return ""
+    return value
+
+
+def rows_from(data, fields, url):
+    # some endpoints return one object and some return a list of objects
+    items = data if isinstance(data, list) else [data]
+    rows = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        row = {field: clean(item.get(field, "")) for field in fields}
+        row["source_url"] = url
+        rows.append(row)
+    return rows
+
+
 async def fetch_one(url, fields, sem, timeout, retries):
     async with sem:
         last_error = None
         for attempt in range(retries + 1):
             try:
                 data = await asyncio.to_thread(fetch, url, timeout)
-                row = {field: data.get(field, "") for field in fields}
-                row["source_url"] = url
-                return [row]
+                return rows_from(data, fields, url)
             except Exception as error:
                 last_error = error
                 if attempt < retries:
